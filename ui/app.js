@@ -792,6 +792,7 @@
         }
         try {
           const r = await api[fnOf[id]]();
+          if (r && typeof r.maximized === 'boolean') document.body.classList.toggle('is-maximized', r.maximized);
           if (r && r.ok === false) toast('窗口操作失败：' + (r.error || '未知原因'), true);
         } catch (e) {
           toast('窗口操作失败：' + e.message, true);
@@ -836,8 +837,47 @@
     const INTERACTIVE =
       'button, a, input, select, textarea, label, [contenteditable="true"], .no-drag';
 
-    let drag = null;   // {sx, sy, wx, wy}；wx/wy 取回来之前不动（都是"逻辑像素"，见上面 ③）
-    let want = null;   // 最近一次算出的目标坐标（rAF 合并，只发最后一个）
+    // ── 四边四角原生缩放热区（8 条固定顶层覆盖条）+ 原生标题栏拖动（2026-11-30 升级）──
+    // 为什么用 8 条 position:fixed 透明热区条而不是改 html.style.cursor：
+    //   右侧紧贴窗边的原生滚动条与子元素的 cursor:default/pointer 会盖住继承光标，
+    //   顶层热区条（边宽 6px / 角 12×12px）压在滚动条最外缘之上，保证四边四角 100% 稳定切换缩放箭头并触发原生缩放。
+    const RESIZE_EDGES = ['n', 's', 'w', 'e', 'nw', 'ne', 'sw', 'se'];
+    const mountResizeEdges = () => {
+      if (document.querySelector('.win-resize-edge')) return;
+      for (const edge of RESIZE_EDGES) {
+        const el = document.createElement('div');
+        el.className = `win-resize-edge win-resize-${edge}`;
+        el.dataset.edge = edge;
+        el.setAttribute('aria-hidden', 'true');
+        el.addEventListener('pointerdown', (e) => {
+          const api = bridge();
+          if (!api || e.button !== 0 || typeof api.win_begin_resize !== 'function') return;
+          e.preventDefault();
+          e.stopPropagation();
+          api.win_begin_resize(edge);
+        });
+        document.body.appendChild(el);
+      }
+    };
+    const syncMaxClass = () => {
+      const api = bridge();
+      if (!api || typeof api.win_pos !== 'function') return;
+      api.win_pos().then((p) => {
+        if (p && typeof p.maximized === 'boolean') {
+          document.body.classList.toggle('is-maximized', p.maximized);
+        }
+      }).catch(() => {});
+    };
+    mountResizeEdges();
+    let maxSyncTimer = 0;
+    window.addEventListener('resize', () => {
+      clearTimeout(maxSyncTimer);
+      maxSyncTimer = setTimeout(syncMaxClass, 120);
+    });
+    window.addEventListener('pywebviewready', syncMaxClass);
+
+    let drag = null;   // 非 Windows 或原生拖动失败时的兜底状态
+    let want = null;
     let raf = 0;
     let lastPtr = { x: 0, y: 0 };
 
@@ -853,19 +893,25 @@
     document.addEventListener('pointerdown', (e) => {
       const api = bridge();
       if (!api || e.button !== 0) return;
+      if (e.target && e.target.classList && e.target.classList.contains('win-resize-edge')) return;
       if (document.querySelector('.mask')) return;      // 有对话框时不要抢
       if (e.clientY > topBand()) return;                 // 只认顶部那一条
       if (e.target.closest && e.target.closest(INTERACTIVE)) return;
 
+      // 顶栏拖动优先走 Windows 原生 WM_NCLBUTTONDOWN(HTCAPTION)：丝滑跟手 + 支持分屏/Snap Layouts
+      if (typeof api.win_begin_drag === 'function') {
+        e.preventDefault();
+        api.win_begin_drag();
+        return;
+      }
+
+      // 非 Windows 环境兜底：沿用绝对 DIP 坐标移动
       drag = { sx: e.screenX, sy: e.screenY, wx: null, wy: null };
       lastPtr = { x: e.screenX, y: e.screenY };
       document.body.classList.add('dragging');
-      // 起点位置是异步取回来的：回来时把基准重新对齐到"此刻"，
-      // 否则这几毫秒里鼠标已经动了，窗口会先跳一下。
       api.win_pos().then((p) => {
         if (!drag) return;
         if (!p || p.ok === false || p.maximized) {
-          // 最大化时不拖（move 对最大化窗口无效，硬拖只会显得"拖不动"）
           drag = null;
           document.body.classList.remove('dragging');
           return;
@@ -878,6 +924,18 @@
         drag = null;
         document.body.classList.remove('dragging');
       });
+    });
+
+    // 双击顶栏空白区：原生最大化 ⇄ 还原（还原回到初始尺寸）
+    document.addEventListener('dblclick', (e) => {
+      const api = bridge();
+      if (!api || document.querySelector('.mask')) return;
+      if (e.target && e.target.classList && e.target.classList.contains('win-resize-edge')) return;
+      if (e.clientY > topBand()) return;
+      if (e.target.closest && e.target.closest(INTERACTIVE)) return;
+      api.win_max().then((r) => {
+        if (r && typeof r.maximized === 'boolean') document.body.classList.toggle('is-maximized', r.maximized);
+      }).catch(() => {});
     });
 
     document.addEventListener('pointermove', (e) => {

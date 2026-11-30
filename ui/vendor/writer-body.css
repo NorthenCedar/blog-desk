@@ -131,6 +131,14 @@
   margin: var(--sp-4) 0 var(--sp-2);
 }
 
+.writer-visual h4 {
+  font-family: Archivo, sans-serif;
+  font-size: var(--fs-body);
+  font-weight: 600;
+  line-height: 1.45;
+  margin: var(--sp-3) 0 var(--sp-2);
+}
+
 .writer-visual p {
   margin: var(--sp-3) 0;
 }

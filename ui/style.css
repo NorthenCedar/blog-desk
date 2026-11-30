@@ -480,9 +480,10 @@ body.resizing-editor, body.resizing-editor * { cursor: default !important; user-
   padding: var(--sp-5); background: var(--desk-field);
   max-height: 460px; overflow: auto;
 }
-.preview h1, .preview h2, .preview h3 { font-family: Archivo, sans-serif; letter-spacing: -0.01em; }
+.preview h1, .preview h2, .preview h3, .preview h4 { font-family: Archivo, sans-serif; letter-spacing: -0.01em; }
 .preview h2 { font-size: 1.3rem; margin: 1.2em 0 0.5em; }
 .preview h3 { font-size: 1.08rem; margin: 1.1em 0 0.4em; }
+.preview h4 { font-size: 0.98rem; font-weight: 600; margin: 0.95em 0 0.35em; }
 .preview p { line-height: 1.8; margin: 0.7em 0; }
 .preview code {
   font-family: "IBM Plex Mono", monospace; font-size: 0.9em;
@@ -830,3 +831,31 @@ body.bare .titlebar { cursor: default; }
   word-break: break-all;
   color: var(--muted);
 }
+
+/* 窄窗 / 半屏分屏时收窄侧栏，留足右侧正文编辑宽度 */
+@media (max-width: 780px) {
+  :root {
+    --sidebar-w: 184px;
+  }
+}
+
+/* 桌面无边框窗口四边四角缩放热区（压在滚动条最外侧之上，确保右侧等边缘稳定显示双向缩放箭头） */
+.win-resize-edge {
+  position: fixed;
+  z-index: 99999;
+  background: transparent;
+  user-select: none;
+  touch-action: none;
+}
+body.bare .win-resize-edge,
+body.is-maximized .win-resize-edge {
+  display: none;
+}
+.win-resize-n { top: 0; left: 12px; right: 12px; height: 5px; cursor: ns-resize; }
+.win-resize-s { bottom: 0; left: 12px; right: 12px; height: 6px; cursor: ns-resize; }
+.win-resize-w { left: 0; top: 12px; bottom: 12px; width: 6px; cursor: ew-resize; }
+.win-resize-e { right: 0; top: 12px; bottom: 12px; width: 6px; cursor: ew-resize; }
+.win-resize-nw { top: 0; left: 0; width: 12px; height: 12px; z-index: 100000; cursor: nwse-resize; }
+.win-resize-ne { top: 0; right: 0; width: 12px; height: 12px; z-index: 100000; cursor: nesw-resize; }
+.win-resize-sw { bottom: 0; left: 0; width: 12px; height: 12px; z-index: 100000; cursor: nesw-resize; }
+.win-resize-se { bottom: 0; right: 0; width: 12px; height: 12px; z-index: 100000; cursor: nwse-resize; }

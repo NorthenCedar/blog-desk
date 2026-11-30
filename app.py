@@ -150,10 +150,21 @@ class DeskApi:
     #: 拿句柄的方式。换成别的实现即可在测试/别的后端里替换（默认是 FindWindowW）。
     find_hwnd = staticmethod(_find_hwnd)
 
-    def __init__(self, win=None, config=None):
+    def __init__(self, win=None, config=None, init_size=(1180, 760)):
         self._win = win            # ★ 见类文档：下划线是给 pywebview 的判据用的
+        self._form = None          # ★ 同上：下划线避开 pywebview 递归扫描 .NET 控件
+        self._hwnd = 0
+        self._init_size = (int(init_size[0]), int(init_size[1]))
         self.config = config or {}
         self._maxed = False          # 自己记最大化状态（不同 pywebview 版本不一定有 win.state）
+
+    def _resolve_hwnd(self) -> int:
+        if self._hwnd:
+            return self._hwnd
+        try:
+            return int(self.find_hwnd(self.window_title) or 0)
+        except Exception:  # noqa: BLE001
+            return 0
 
     # ---- 三个窗口键 ----
     def _zoomed(self):
@@ -206,7 +217,7 @@ class DeskApi:
             return {"ok": False, "error": str(e)}
 
     def win_max(self):
-        """最大化 ⇄ 还原（点一下切换）。
+        """最大化 ⇄ 还原（点一下切换；从全屏还原时回到初始尺寸）。
 
         ★ 判据是 `_zoomed()`（问操作系统），不是 `win.state`（那不是窗口状态，见那里的说明）。
           判反了会变成单向门：只能最大化、永远缩不回来。
@@ -215,6 +226,12 @@ class DeskApi:
             maxed = self._is_maxed()
             if maxed:
                 self._win.restore()
+                # 全屏还原后回到打开时的初始尺寸，避免停留在之前的异形或半屏大小
+                iw, ih = self._init_size
+                try:
+                    self._win.resize(iw, ih)
+                except Exception:  # noqa: BLE001
+                    pass
             else:
                 self._win.maximize()
             self._maxed = not maxed
@@ -226,6 +243,39 @@ class DeskApi:
         try:
             self._win.destroy()
             return {"ok": True}
+        except Exception as e:  # noqa: BLE001
+            return {"ok": False, "error": str(e)}
+
+    def win_begin_drag(self):
+        """交给 Windows 原生窗口管理器拖动（零延迟跟手 + Aero Snap / Win11 分屏 + 最大化拖出还原）。"""
+        if not sys.platform.startswith("win"):
+            return {"ok": False, "error": "not windows"}
+        hwnd = self._resolve_hwnd()
+        if not hwnd:
+            return {"ok": False, "error": "no hwnd"}
+        try:
+            from lib.window_chrome import HTCAPTION, start_native_nc_action
+            ok = start_native_nc_action(self._form, hwnd, HTCAPTION)
+            return {"ok": bool(ok)}
+        except Exception as e:  # noqa: BLE001
+            return {"ok": False, "error": str(e)}
+
+    def win_begin_resize(self, edge: str):
+        """交给 Windows 原生窗口管理器从四边四角自由缩放长宽比。"""
+        if not sys.platform.startswith("win"):
+            return {"ok": False, "error": "not windows"}
+        if self._is_maxed():
+            return {"ok": False, "maximized": True}
+        hwnd = self._resolve_hwnd()
+        if not hwnd:
+            return {"ok": False, "error": "no hwnd"}
+        try:
+            from lib.window_chrome import EDGE_HIT, start_native_nc_action
+            hit = EDGE_HIT.get(str(edge or "").lower())
+            if not hit:
+                return {"ok": False, "error": "invalid edge"}
+            ok = start_native_nc_action(self._form, hwnd, hit)
+            return {"ok": bool(ok)}
         except Exception as e:  # noqa: BLE001
             return {"ok": False, "error": str(e)}
 
@@ -435,17 +485,19 @@ def main():
         webview.settings["REMOTE_DEBUGGING_PORT"] = int(_cdp)
         print(f"[desk] CDP 端口已开：{_cdp}")
 
-    api = DeskApi(config=cfg)
     w = cfg.get("window") or {}
+    init_w = int(w.get("width", 1180))
+    init_h = int(w.get("height", 760))
+    api = DeskApi(config=cfg, init_size=(init_w, init_h))
     win = webview.create_window(
         WINDOW_TITLE,             # ← 与 _find_hwnd 找句柄用的是同一个常量，别写第二遍
         url=url,
         js_api=api,
-        width=int(w.get("width", 1180)),
-        height=int(w.get("height", 760)),
-        min_size=(880, 560),
-        frameless=True,          # 无边框 ⇒ 页面自己画标题栏与三个窗口键
-        easy_drag=False,         # 拖动由页面调 win_pos/win_moveto 做（easy_drag 会吃掉点击）
+        width=init_w,
+        height=init_h,
+        min_size=(560, 460),
+        frameless=True,          # 无边框 ⇒ 页面自己画标题栏与三个窗口键，同时在 window_chrome 补回原生帧/缩放/分屏
+        easy_drag=False,         # 拖动走原生 WM_NCLBUTTONDOWN(HTCAPTION)（easy_drag 会吃掉点击且不支持分屏）
         background_color="#0b100e",
         text_select=True,
     )
@@ -459,10 +511,12 @@ def main():
         if not sys.platform.startswith("win") or window.native is None:
             return
         from lib.window_chrome import enable_acrylic, respect_work_area
+        api._form = window.native
+        api._hwnd = window.native.Handle.ToInt64()
         try:
-            native_hook = respect_work_area(window.native.Handle.ToInt64())
+            native_hook = respect_work_area(api._hwnd)
         except OSError as error:
-            app.log(f"设置最大化范围失败：{error}")
+            app.log(f"设置原生无边框窗口框架失败：{error}")
         acrylic = enable_acrylic(window.native)
 
     def show_acrylic(window):

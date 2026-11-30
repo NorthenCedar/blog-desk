@@ -20015,6 +20015,7 @@ var WriterDesk = (() => {
     if (format2 === "h0") return setHeading(raw, start, end, 0);
     if (format2 === "h2") return setHeading(raw, start, end, 2);
     if (format2 === "h3") return setHeading(raw, start, end, 3);
+    if (format2 === "h4") return setHeading(raw, start, end, 4);
     return toggleInline(raw, start, end, MARKERS[format2]);
   }
   function markdownLink(raw, start, end, url, label) {
@@ -20045,7 +20046,8 @@ var WriterDesk = (() => {
       quote: false,
       h0: false,
       h2: false,
-      h3: false
+      h3: false,
+      h4: false
     };
     start = clamp(start, raw.length);
     end = clamp(end, raw.length);
@@ -20064,6 +20066,7 @@ var WriterDesk = (() => {
     active.h0 = !heading2;
     active.h2 = heading2?.[1] === "##";
     active.h3 = heading2?.[1] === "###";
+    active.h4 = heading2?.[1] === "####";
     return active;
   }
 
@@ -20289,14 +20292,15 @@ var WriterDesk = (() => {
     codeTools.append(bulletButton);
     modes.append(visualButton, sourceButton);
     host.append(el("p", "\u6B63\u6587", "writer-body-label"), modes, note, codeTools, toolbar, visual, source);
+    const blockFormat = (level) => level === 0 ? "h0" : level === 2 ? "h2" : level === 3 ? "h3" : "h4";
     const blockButtons = [];
     const blockGroup = el("div", "", "writer-block-group");
     blockGroup.setAttribute("role", "group");
     blockGroup.setAttribute("aria-label", "\u6BB5\u843D\u683C\u5F0F");
-    for (const [level, label] of [[0, "\u6B63\u6587"], [2, "\u7AE0\u8282\u6807\u9898"], [3, "\u5C0F\u6807\u9898"]]) {
+    for (const [level, label] of [[0, "\u6B63\u6587"], [2, "\u7AE0\u8282\u6807\u9898"], [3, "\u5C0F\u6807\u9898"], [4, "\u4E09\u7EA7\u6807\u9898"]]) {
       const control = button(label, () => {
         if (sourceMode) {
-          editSourceFormat(level === 0 ? "h0" : level === 2 ? "h2" : "h3");
+          editSourceFormat(blockFormat(level));
           return;
         }
         run(setBlockType2(level === 0 ? writerSchema.nodes.paragraph : writerSchema.nodes.heading, level === 0 ? void 0 : { level }));
@@ -20577,7 +20581,7 @@ var WriterDesk = (() => {
       const inCode = $from.sameParent($to) && $from.parent.type === writerSchema.nodes.code_block;
       const level = $from.parent === $to.parent && $from.parent.type === writerSchema.nodes.heading ? Number($from.parent.attrs.level) : 0;
       const marks = sourceMode ? sourceFormatActive(source.value, source.selectionStart, source.selectionEnd) : null;
-      for (const entry of blockButtons) entry.button.setAttribute("aria-pressed", String(sourceMode ? marks?.[entry.level === 0 ? "h0" : entry.level === 2 ? "h2" : "h3"] ?? false : level === entry.level));
+      for (const entry of blockButtons) entry.button.setAttribute("aria-pressed", String(sourceMode ? marks?.[blockFormat(entry.level)] ?? false : level === entry.level));
       codeButton.disabled = !sourceMode && !codeBlockCommand(preferredLanguage)(state);
       codeButton.setAttribute("aria-pressed", String(!sourceMode && inCode));
       const current = inCode ? String($from.parent.attrs.params ?? "").split(/\s/)[0] || "text" : preferredLanguage;
@@ -20610,7 +20614,7 @@ var WriterDesk = (() => {
         if (node.type === writerSchema.nodes.raw_block) frozen++;
       });
       const hint = frozen ? "\u8868\u683C\u4E0E\u89C6\u9891\u4EE5\u53EA\u8BFB\u5C0F\u5757\u4FDD\u7559\uFF08\u539F\u6587\u4E00\u4E2A\u5B57\u8282\u90FD\u4E0D\u4F1A\u6539\uFF09\uFF0C\u8981\u6539\u5B83\u4EEC\u8BF7\u5207\u5230\u6E90\u7801\u6A21\u5F0F\u3002" : "";
-      note.textContent = (issue ? `\u6B63\u6587\u5305\u542B${issue}\uFF0C\u8BF7\u5728\u6E90\u7801\u6A21\u5F0F\u7F16\u8F91\uFF1B\u539F\u59CB\u5185\u5BB9\u4F1A\u5B8C\u6574\u4FDD\u7559\u3002` : hint + "\u9009\u4E2D\u6B63\u6587\u540E\u8BBE\u7F6E\u683C\u5F0F\u3002\u4EE3\u7801\u5757\u53EF\u76F4\u63A5\u8F93\u5165\u6216\u7C98\u8D34\u4EE3\u7801\uFF0CCtrl / \u2318 + Enter \u7EE7\u7EED\u6B63\u6587\uFF1B\u7AE0\u8282\u6807\u9898\u548C\u5C0F\u6807\u9898\u4F1A\u8FDB\u5165\u672C\u6587\u76EE\u5F55\u3002") + " Tab \u7F29\u8FDB\u56DB\u4E2A\u7A7A\u683C\uFF0CShift+Tab \u51CF\u5C11\u7F29\u8FDB\u3002";
+      note.textContent = (issue ? `\u6B63\u6587\u5305\u542B${issue}\uFF0C\u8BF7\u5728\u6E90\u7801\u6A21\u5F0F\u7F16\u8F91\uFF1B\u539F\u59CB\u5185\u5BB9\u4F1A\u5B8C\u6574\u4FDD\u7559\u3002` : hint + "\u9009\u4E2D\u6B63\u6587\u540E\u8BBE\u7F6E\u683C\u5F0F\u3002\u4EE3\u7801\u5757\u53EF\u76F4\u63A5\u8F93\u5165\u6216\u7C98\u8D34\u4EE3\u7801\uFF0CCtrl / \u2318 + Enter \u7EE7\u7EED\u6B63\u6587\uFF1B\u7AE0\u8282\u6807\u9898\u3001\u5C0F\u6807\u9898\u548C\u4E09\u7EA7\u6807\u9898\u4F1A\u8FDB\u5165\u672C\u6587\u76EE\u5F55\u3002") + " Tab \u7F29\u8FDB\u56DB\u4E2A\u7A7A\u683C\uFF0CShift+Tab \u51CF\u5C11\u7F29\u8FDB\u3002";
     }
     function switchMode(next) {
       if (next === sourceMode) return;
