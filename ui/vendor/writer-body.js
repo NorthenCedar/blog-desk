@@ -19930,6 +19930,48 @@ var WriterDesk = (() => {
     };
     return { body, start: map3(start), end: map3(end) };
   }
+  function markdownSubBullet(raw, start, end) {
+    if (start === end && !raw.trim()) return { body: "  - ", start: 4, end: 4 };
+    const lines = textLines(raw);
+    const first = Math.max(0, lines.findLastIndex((line) => line.offset <= start));
+    const last = Math.max(first, lines.findLastIndex((line) => line.offset < end || line.offset <= start));
+    const code3 = codeLines(lines.map((line) => line.text));
+    if (start === end && !lines[first].text.trim() && !code3[first]) {
+      const at = lines[first].offset;
+      const body2 = raw.slice(0, at) + "  - " + raw.slice(at + lines[first].text.length);
+      return { body: body2, start: at + 4, end: at + 4 };
+    }
+    const targets = [];
+    for (let index = first; index <= last; index++) {
+      const text2 = lines[index].text;
+      if (!text2.trim() || code3[index] || /^\s*(?:[#<>|]|`{3,}|~{3,})/.test(text2) || /^(?:(?: {0,3}>[ \t]?)+)?(?: {4}|\t)/.test(text2)) continue;
+      targets.push(index);
+    }
+    if (!targets.length) throw Error("\u9009\u4E2D\u7684\u884C\u662F\u7A7A\u884C\u3001\u4EE3\u7801\u3001\u6807\u9898\u6216\u5F15\u7528\uFF0C\u5B50\u5706\u70B9\u672A\u6539\u52A8\u3002");
+    const remove = targets.every((index) => /^  - /.test(lines[index].text));
+    const steps = new Map(targets.map((index) => {
+      const text2 = lines[index].text;
+      const step = remove ? -4 : /^  - /.test(text2) ? 0 : /^- /.test(text2) ? 2 : 4;
+      return [index, step];
+    }));
+    const body = lines.map((line, index) => {
+      const step = steps.get(index);
+      if (step === void 0) return line.text + line.newline;
+      if (remove) return line.text.slice(4) + line.newline;
+      if (step === 2) return "  " + line.text + line.newline;
+      if (step === 4) return "  - " + line.text + line.newline;
+      return line.text + line.newline;
+    }).join("");
+    const map3 = (position) => {
+      let delta = 0;
+      for (const [index, step] of steps) {
+        if (position > lines[index].offset) delta += step;
+        else if (position === lines[index].offset) delta += Math.max(0, step);
+      }
+      return Math.max(0, position + delta);
+    };
+    return { body, start: map3(start), end: map3(end) };
+  }
 
   // ../blog/src/scripts/writer/source-format.ts
   var MARKERS = { strong: "**", em: "*", strike: "~~" };
@@ -20259,7 +20301,7 @@ var WriterDesk = (() => {
     const codeTools = el("div", "", "writer-toolbar"), language = el("select");
     language.className = "writer-code-language";
     language.setAttribute("aria-label", "\u4EE3\u7801\u8BED\u8A00");
-    for (const [value, label] of [["python", "Python"], ["c", "C"], ["cpp", "C++"], ["javascript", "JavaScript"], ["typescript", "TypeScript"], ["json", "JSON"], ["bash", "Bash / Shell"], ["text", "\u7EAF\u6587\u672C"]]) {
+    for (const [value, label] of [["python", "Python"], ["c", "C"], ["h", "C \u5934\u6587\u4EF6 (.h)"], ["cpp", "C++"], ["javascript", "JavaScript"], ["typescript", "TypeScript"], ["json", "JSON"], ["bash", "Bash / Shell"], ["text", "\u7EAF\u6587\u672C"]]) {
       const option = el("option", label);
       option.value = value;
       language.append(option);
@@ -20289,7 +20331,44 @@ var WriterDesk = (() => {
     });
     bulletButton.title = "\u7ED9\u9009\u4E2D\u7684\u6BCF\u4E00\u884C\u52A0\u4E0A\u300C- \u300D\u5706\u70B9\uFF1B\u6574\u6BB5\u90FD\u6709\u5706\u70B9\u65F6\u518D\u6B21\u70B9\u51FB\u53D6\u6D88";
     bulletButton.addEventListener("mousedown", (event) => event.preventDefault());
-    codeTools.append(bulletButton);
+    const subBulletCommand = (state, dispatch, editorView) => {
+      const { $from } = state.selection;
+      let depth = 0;
+      for (let d = $from.depth; d > 0; d--) if ($from.node(d).type === writerSchema.nodes.bullet_list) depth++;
+      if (depth >= 2) return liftListItem(writerSchema.nodes.list_item)(state, dispatch, editorView);
+      if (depth === 1) return sinkListItem(writerSchema.nodes.list_item)(state, dispatch, editorView);
+      if ($from.depth < 1) return false;
+      const idx = $from.index($from.depth - 1);
+      if (idx <= 0 || $from.node($from.depth - 1).child(idx - 1).type !== writerSchema.nodes.bullet_list) return false;
+      const joinPos = $from.before($from.depth);
+      let wrapTr = null;
+      let wrappedState = null;
+      const ok = wrapInList(writerSchema.nodes.bullet_list)(state, (tr) => {
+        try {
+          tr.join(joinPos);
+        } catch {
+        }
+        wrapTr = tr;
+        wrappedState = state.apply(tr);
+      }, editorView);
+      if (!ok || !wrapTr || !wrappedState) return false;
+      if (!sinkListItem(writerSchema.nodes.list_item)(wrappedState)) return false;
+      if (dispatch) {
+        dispatch(wrapTr);
+        return sinkListItem(writerSchema.nodes.list_item)(wrappedState, dispatch, editorView);
+      }
+      return true;
+    };
+    const subBulletButton = button("\u5B50\u5706\u70B9", () => {
+      if (sourceMode) {
+        editSourceSubBullet();
+        return;
+      }
+      if (!run(subBulletCommand)) options.onError(Error("\u8BF7\u5148\u5728\u4E0A\u4E00\u884C\u5199\u51FA\u5B9E\u5FC3\u5706\u70B9\uFF0C\u518D\u628A\u5F53\u524D\u884C\u8BBE\u4E3A\u5B50\u5706\u70B9\u3002"));
+    });
+    subBulletButton.title = "\u7ED9\u9009\u4E2D\u7684\u884C\u52A0\u4E0A\u4E8C\u7EA7\u865A\u5FC3\u5706\u70B9\u300C  - \u300D\uFF1B\u6574\u6BB5\u90FD\u5DF2\u6709\u5B50\u5706\u70B9\u65F6\u518D\u6B21\u70B9\u51FB\u53D6\u6D88";
+    subBulletButton.addEventListener("mousedown", (event) => event.preventDefault());
+    codeTools.append(bulletButton, subBulletButton);
     modes.append(visualButton, sourceButton);
     host.append(el("p", "\u6B63\u6587", "writer-body-label"), modes, note, codeTools, toolbar, visual, source);
     const blockFormat = (level) => level === 0 ? "h0" : level === 2 ? "h2" : level === 3 ? "h3" : "h4";
@@ -20459,6 +20538,17 @@ var WriterDesk = (() => {
       }
       try {
         applySourceEdit(markdownBullet(source.value, source.selectionStart, source.selectionEnd));
+      } catch (error2) {
+        options.onError(error2 instanceof Error ? error2 : Error(String(error2)));
+      }
+    }
+    function editSourceSubBullet() {
+      if (sourceComposing) {
+        options.onError(Error("\u8BF7\u5148\u5B8C\u6210\u5F53\u524D\u6587\u5B57\u8F93\u5165\uFF0C\u518D\u8BBE\u7F6E\u683C\u5F0F\u3002"));
+        return;
+      }
+      try {
+        applySourceEdit(markdownSubBullet(source.value, source.selectionStart, source.selectionEnd));
       } catch (error2) {
         options.onError(error2 instanceof Error ? error2 : Error(String(error2)));
       }

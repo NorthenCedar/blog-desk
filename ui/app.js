@@ -287,7 +287,7 @@
         const open = lines[block.first], close = lines[block.last];
         if (level === 'code') return unchanged;
         if (level === 'language') {
-          if (!/^(python|c|cpp|javascript|typescript|json|bash|text)$/.test(language)) return unchanged;
+          if (!/^(python|c|h|cpp|javascript|typescript|json|bash|text)$/.test(language)) return unchanged;
           const head = /^( {0,3})(`{3,}|~{3,})([ \t]*)([^ \t]*)(.*)$/.exec(open.text);
           const replacement = head[1] + head[2] + head[3] + language + head[5];
           const after = open.offset + open.text.length;
@@ -309,7 +309,7 @@
         const content = body.slice(s, e);
         const longest = Array.from(content.matchAll(/`+/g)).reduce((length, match) => Math.max(length, match[0].length), 0);
         const fence = '`'.repeat(Math.max(3, longest + 1));
-        const lang = /^(python|c|cpp|javascript|typescript|json|bash|text)$/.test(language) ? language : 'python';
+        const lang = /^(python|c|h|cpp|javascript|typescript|json|bash|text)$/.test(language) ? language : 'python';
         const lead = s > 0 && body[s - 1] !== '\n' ? newline : '';
         const tail = e < body.length && body[e] !== '\r' && body[e] !== '\n' ? newline : '';
         const prefix = lead + fence + lang + newline;
@@ -464,6 +464,51 @@
     const map = position => {
       let delta = 0;
       for (const [index, step] of steps) if (position > lines[index].offset) delta += step;
+      return Math.max(0, position + delta);
+    };
+    return { body:text, start:map(start), end:map(end) };
+  }
+
+  // 二级虚心圆点：给选中的每一行加 "  - "，已有 "- " 直接升级为 "  - "，整段都有子圆点时再次点击取消。
+  function formatBodySubBullet(body, start, end) {
+    if (start === end && !body.trim()) return { body:'  - ', start:4, end:4 };
+    const { lines, blocks } = bodyCodeBlocks(body);
+    const first = Math.max(0, lines.findLastIndex(line => line.offset <= start));
+    const last = Math.max(first, lines.findLastIndex(line => line.offset < end || line.offset <= start));
+    const inCode = index => blocks.some(block => index >= block.first && index <= block.last)
+      || /^(?:(?: {0,3}>[ \t]?)+)?(?: {4}|\t)/.test(lines[index].text);
+    if (start === end && !lines[first].text.trim() && !blocks.some(block => first >= block.first && first <= block.last)) {
+      const at = lines[first].offset;
+      const next = body.slice(0, at) + '  - ' + body.slice(at + lines[first].text.length);
+      return { body:next, start:at + 4, end:at + 4 };
+    }
+    const targets = [];
+    for (let index = first; index <= last; index++) {
+      const line = lines[index].text;
+      if (!line.trim() || inCode(index) || /^\s*(?:[#<>|]|`{3,}|~{3,})/.test(line)) continue;
+      targets.push(index);
+    }
+    if (!targets.length) return { body, start, end, error:'选中的行是空行、代码、标题或引用，子圆点未改动。' };
+    const remove = targets.every(index => /^  - /.test(lines[index].text));
+    const steps = new Map(targets.map(index => {
+      const t = lines[index].text;
+      const step = remove ? -4 : (/^  - /.test(t) ? 0 : (/^- /.test(t) ? 2 : 4));
+      return [index, step];
+    }));
+    const text = lines.map((line, index) => {
+      const step = steps.get(index);
+      if (step === undefined) return line.text + line.newline;
+      if (remove) return line.text.slice(4) + line.newline;
+      if (step === 2) return '  ' + line.text + line.newline;
+      if (step === 4) return '  - ' + line.text + line.newline;
+      return line.text + line.newline;
+    }).join('');
+    const map = position => {
+      let delta = 0;
+      for (const [index, step] of steps) {
+        if (position > lines[index].offset) delta += step;
+        else if (position === lines[index].offset) delta += Math.max(0, step);
+      }
       return Math.max(0, position + delta);
     };
     return { body:text, start:map(start), end:map(end) };
@@ -646,7 +691,13 @@
     };
     const flushList = () => {
       if (list) {
-        out.push(`<${list.tag}>${list.items.map((x) => `<li>${inline(x)}</li>`).join('')}</${list.tag}>`);
+        const html = list.items.map((item) => {
+          const sub = item.sub && item.sub.length
+            ? `<ul>${item.sub.map((s) => `<li>${inline(s)}</li>`).join('')}</ul>`
+            : '';
+          return `<li>${inline(item.text)}${sub}</li>`;
+        }).join('');
+        out.push(`<${list.tag}>${html}</${list.tag}>`);
         list = null;
       }
     };
@@ -715,16 +766,23 @@
         continue;
       }
       if (quote.length && !QUOTE.test(line)) flushQuote();
+      if ((m = raw.match(/^ {2,}[-*+]\s+(.*)$/)) && list && list.items.length) {
+        flushPara(); flushTable(); flushQuote();
+        const parent = list.items[list.items.length - 1];
+        if (!parent.sub) parent.sub = [];
+        parent.sub.push(m[1]);
+        continue;
+      }
       if ((m = line.match(/^[-*+]\s+(.*)$/))) {
         flushPara(); flushTable(); flushQuote();
         if (!list || list.tag !== 'ul') { flushList(); list = { tag: 'ul', items: [] }; }
-        list.items.push(m[1]);
+        list.items.push({ text: m[1] });
         continue;
       }
       if ((m = line.match(/^\d+[.)]\s+(.*)$/))) {
         flushPara(); flushTable(); flushQuote();
         if (!list || list.tag !== 'ol') { flushList(); list = { tag: 'ol', items: [] }; }
-        list.items.push(m[1]);
+        list.items.push({ text: m[1] });
         continue;
       }
       flushList();
@@ -1729,7 +1787,7 @@
       const last = lines.findLastIndex(line => line.offset < body.selectionEnd || line.offset <= body.selectionStart);
       const block = blocks.find(block => !block.nested && block.first <= first && block.last >= last);
       const original = $('#code-language-original');
-      if (block && !/^(python|c|cpp|javascript|typescript|json|bash|text)$/.test(block.language)) {
+      if (block && !/^(python|c|h|cpp|javascript|typescript|json|bash|text)$/.test(block.language)) {
         original.textContent = `原语言（${block.language || '未指定'}）`;
         original.hidden = false; language.value = '';
       } else {
@@ -1763,6 +1821,13 @@
     $$('[data-body-bullet]').forEach(button => {
       button.addEventListener('mousedown', event => event.preventDefault());
       button.addEventListener('click', () => applyBullet());
+    });
+    const applySubBullet = () => {
+      if (ready()) applyBodyEdit(body, formatBodySubBullet(body.value, body.selectionStart, body.selectionEnd));
+    };
+    $$('[data-body-sub-bullet]').forEach(button => {
+      button.addEventListener('mousedown', event => event.preventDefault());
+      button.addEventListener('click', () => applySubBullet());
     });
     body.addEventListener('keydown', event => {
       if (!(event.ctrlKey || event.metaKey) || event.altKey) return;
