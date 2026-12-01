@@ -1,13 +1,20 @@
-<p align="center">
+<div align="center">
   <img src="assets/icon.png" alt="写作台（WriteDesk）图标" width="128" />
-</p>
 
-# 写作台（WriteDesk）
+  <h1>写作台（WriteDesk）</h1>
 
-写作台是「北杉札记」的 Windows 桌面编辑器。可视化界面和 Markdown 源码读写同一份文件，
-支持文章、说说、相册和造物台。保存先写入本地，发布页再构建、提交和推送博客。Cloudflare Pages 部署成功后，线上才会更新。
+  <p>
+    「北杉札记」的 Windows 桌面编辑器，可视化界面与 Markdown 源码读写同一份文件。<br />
+    支持文章 · 说说 · 相册 · 造物台 · 本地保存与一键构建推送
+  </p>
 
-[访问北杉札记](https://northcedar.top) · [博客源码](https://github.com/NorthenCedar/my-blog)
+  <p>
+    <a href="https://northcedar.top">访问北杉札记</a> ·
+    <a href="https://github.com/NorthenCedar/my-blog">博客源码</a>
+  </p>
+</div>
+
+---
 
 ```
 北杉札记（Astro 站点）        写作台（本仓库）
