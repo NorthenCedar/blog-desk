@@ -1,3 +1,7 @@
+<p align="center">
+  <img src="assets/icon.png" alt="写作台（WriteDesk）图标" width="128" />
+</p>
+
 # 写作台（WriteDesk）
 
 写作台是「北杉札记」的 Windows 桌面编辑器。可视化界面和 Markdown 源码读写同一份文件，
