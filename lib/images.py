@@ -116,6 +116,30 @@ def real_ext(data: bytes) -> str | None:
     return FORMAT_EXT.get(fmt)
 
 
+def normalize_ico_to_png(data: bytes) -> tuple[bytes, bool]:
+    """若字节内容是 Windows ICO，提取分辨率最高的一帧并转为 PNG。
+
+    这样上传友链头像、资源封面或文章配图时可以直接选择 .ico 文件，
+    落盘仍然是全站和云端预览通用的 .png，不往仓库写入 .ico。
+    """
+    try:
+        with Image.open(io.BytesIO(data)) as im:
+            if (im.format or "").upper() != "ICO":
+                return data, False
+            ico_obj = getattr(im, "ico", None)
+            if ico_obj and getattr(ico_obj, "entry", None):
+                best = max(ico_obj.entry, key=lambda e: (e.width * e.height, e.bpp))
+                frame = ico_obj.getimage((best.width, best.height), best.bpp)
+            else:
+                frame = im.copy()
+            rgba = frame.convert("RGBA")
+            buf = io.BytesIO()
+            rgba.save(buf, "PNG", optimize=True)
+            return buf.getvalue(), True
+    except Exception:  # noqa: BLE001 —— 非 ICO 或损坏文件交由后续校验报错
+        return data, False
+
+
 def fix_ext(name: str, data: bytes) -> tuple[str, str | None]:
     """把文件名纠正成与内容相符的扩展名。返回 (新名, 真实扩展名)。
 
@@ -214,6 +238,13 @@ def _save_image(d: Path, filename: str, data: bytes, max_kb: int,
       ⇒ 别为了「看起来是冗余」把它删了。
     """
     name = _safe_name(filename)
+    data, converted_ico = normalize_ico_to_png(data)
+    raw_suffix = Path(name).suffix
+    if converted_ico or raw_suffix.lower() == ".ico":
+        detected = real_ext(data)
+        if detected and detected in IMAGE_EXT:
+            stem = name[: -len(raw_suffix)] if raw_suffix else name
+            name = (stem or "image") + detected
     if Path(name).suffix.lower() not in IMAGE_EXT:
         raise ImageError(f"不支持的图片格式：{Path(name).suffix}")
     report = {}
@@ -221,6 +252,9 @@ def _save_image(d: Path, filename: str, data: bytes, max_kb: int,
     name, ext = fix_ext(name, data)
     if compress:
         data, report = compress_image(data, max_kb, max_edge=max_edge)
+    if converted_ico:
+        report["converted_from"] = "ico"
+        report["note"] = "ICO 已自动转为 PNG" + (f"（{report['note']}）" if report.get("note") else "")
     name, ext2 = fix_ext(name, data)
     if ext2 and ext2 != ext:
         report["renamed_to"] = name
@@ -274,6 +308,7 @@ def _save_public_image(
     compress: bool,
 ) -> dict:
     """按内容摘要保存站点静态图片到 public 子目录，仅使用纯英文文件名。"""
+    data, converted_ico = normalize_ico_to_png(data)
     ext = real_ext(data)
     if ext is None or ext not in IMAGE_EXT:
         raise ImageError("这不是能识别的图片文件")
@@ -281,6 +316,9 @@ def _save_public_image(
     if compress:
         data, report = compress_image(data, max_kb, max_edge=max_edge)
         ext = real_ext(data) or ext
+    if converted_ico:
+        report["converted_from"] = "ico"
+        report["note"] = "ICO 已自动转为 PNG" + (f"（{report['note']}）" if report.get("note") else "")
     digest = hashlib.sha256(data).hexdigest()[:12]
     d = content.repo.joinpath(*subdir)
     d.mkdir(parents=True, exist_ok=True)

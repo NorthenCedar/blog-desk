@@ -2440,7 +2440,9 @@
         it.avatar = res.rel;
         avatarIn.value = res.rel;
         syncAvatarUI();
-        toast(`头像已上传：${res.name}`);
+        toast(res.report?.converted_from === 'ico'
+          ? `头像已上传（ICO 已自动转为 PNG）：${res.name}`
+          : `头像已上传：${res.name}`);
       }));
       clearBtn.addEventListener('click', () => {
         it.avatar = '';
@@ -2866,7 +2868,9 @@
         it.cover = res.rel;
         coverIn.value = res.rel;
         syncCoverUI();
-        toast(`封面已上传：${res.name}`);
+        toast(res.report?.converted_from === 'ico'
+          ? `封面已上传（ICO 已自动转为 PNG）：${res.name}`
+          : `封面已上传：${res.name}`);
       }));
       clearBtn.addEventListener('click', () => {
         it.cover = '';
