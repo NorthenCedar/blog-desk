@@ -2028,7 +2028,7 @@
     const keep = S.talks && S.talkIdx >= 0 ? S.talks.items[S.talkIdx] : null;
     S.talks = { items: r.items || [], revision: r.revision };
     S.talkIdx = keep
-      ? S.talks.items.findIndex((x) => x.date === keep.date && x.text === keep.text)
+      ? S.talks.items.findIndex((x) => (keep.id && x.id === keep.id) || (x.date === keep.date && x.text === keep.text))
       : (S.talks.items.length ? 0 : -1);
     renderTalkList();
     if (S.talkIdx >= 0) fillTalkForm(); else showTalkEmpty();
@@ -2178,16 +2178,29 @@
     target.revision = saved.revision;
     // 媒体列表可能在请求期间继续编辑，只同步本次保存的文字字段。
     Object.assign(entry, { date: cur.date, text: cur.text, href: cur.href });
-    if (S.talks === target) renderTalkList();
+    if (S.talks === target) {
+      const selected = target.items[S.talkIdx];
+      target.items.sort((a, b) => {
+        const x = String(a.date || '');
+        const y = String(b.date || '');
+        return x < y ? 1 : x > y ? -1 : 0;
+      });
+      S.talkIdx = selected ? target.items.indexOf(selected) : -1;
+      renderTalkList();
+    }
     toast('已保存 ' + cur.date + ' 这条说说');
   }
 
   function newTalk() {
     const items = [...S.talks.items];
-    items.push({ id:'talk-' + crypto.randomUUID(), date: today(), text: '', href: '', images: [], videos: [], audio: [] });
-    S.talkIdx = items.length - 1;
+    // 新建说说放在列表最顶部：一方面一眼可见，另一方面同日多条按稳定倒序保存时，
+    // 后写的自然排在先写的上面（与 talks.md 和博客前端排序一致）。
+    items.unshift({ id: 'talk-' + crypto.randomUUID(), date: today(), text: '', href: '', images: [], videos: [], audio: [] });
+    S.talkIdx = 0;
     S.talks.items = items;
     renderTalkList();
+    const list = $('#talk-list');
+    if (list) list.scrollTop = 0;
     fillTalkForm();
     $('#t-text').focus();
   }
