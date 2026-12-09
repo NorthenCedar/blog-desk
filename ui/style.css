@@ -160,9 +160,10 @@ html, body {
   background: var(--dusk-4);
   border: none; padding: 0; cursor: pointer;
   display: grid; place-items: center;
-  transition: background var(--dur-fast) var(--ease-interact);
+  transition: background var(--dur-fast) var(--ease-interact), filter 120ms ease, transform 80ms ease;
   position: relative;
 }
+.light:hover { filter: brightness(1.08); transform: scale(1.06); }
 .light.l-red { background: var(--tl-red); }
 .light.l-yellow { background: var(--tl-yellow); }
 .light.l-green { background: var(--tl-green); }
